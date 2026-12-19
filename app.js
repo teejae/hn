@@ -3,6 +3,9 @@
 const ALGOLIA = 'https://hn.algolia.com/api/v1/items/';
 const OFFICIAL = 'https://hacker-news.firebaseio.com/v0/';
 const PAGE_SIZE = 30;
+const TIMEOUT = 20e3;
+const TIMEOUT_IF_SAVED = 6e3; // give up sooner when there is a saved copy to show
+const KEEP_THREADS = 200;
 const HN = 'https://news.ycombinator.com/';
 const LIST_MAX_AGE = 10 * 60e3;
 const ITEM_MAX_AGE = 5 * 60e3;
@@ -48,6 +51,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function ago(seconds) {
 	const mins = Math.max(0, Math.round(Date.now() / 60e3 - seconds / 60));
+	if (mins < 1) return 'just now';
 	if (mins < 60) return plural(mins, 'minute') + ' ago';
 	if (mins < 60 * 24) return plural(Math.floor(mins / 60), 'hour') + ' ago';
 	return plural(Math.floor(mins / 60 / 24), 'day') + ' ago';
@@ -124,8 +128,8 @@ function setMore(text, disabled) {
 	$('more').hidden = list.page > 0 && list.page * PAGE_SIZE >= list.ids.length;
 }
 
-async function fetchStory(id) {
-	const item = await official('item/' + id, 20e3);
+async function fetchStory(id, timeout) {
+	const item = await official('item/' + id, timeout);
 	if (!item || item.deleted || item.dead) return null;
 	const job = item.type === 'job';
 	return {
@@ -140,13 +144,26 @@ async function fetchStory(id) {
 	};
 }
 
+function notice(text) {
+	$('notice').textContent = text;
+	$('notice').hidden = !text;
+}
+
+function showList(saved) {
+	list = saved;
+	$('stories').replaceChildren(...list.stories.map(storyRow));
+}
+
 async function loadPage(page) {
 	const request = ++listRequest;
+	const offline = load('localStorage', 'lite:offline');
+	const timeout = page === 1 && offline ? TIMEOUT_IF_SAVED : TIMEOUT;
 	loading = true;
+	notice('');
 	setMore('Loading…', true);
 	try {
-		const ids = page === 1 ? await official('topstories', 20e3) : list.ids;
-		const found = await Promise.all(ids.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(fetchStory));
+		const ids = page === 1 ? await official('topstories', timeout) : list.ids;
+		const found = await Promise.all(ids.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(id => fetchStory(id, timeout)));
 		if (request !== listRequest) return;
 		if (page === 1) {
 			list = { ids, stories: [], page: 0, time: Date.now() };
@@ -159,9 +176,20 @@ async function loadPage(page) {
 		appendedAt = performance.now();
 		$('stories').append(...fresh.map((s, i) => storyRow(s, start + i)));
 		save('sessionStorage', 'lite:stories', list);
+		save('localStorage', 'lite:offline', list);
 		setMore('More…', false);
 	} catch {
-		if (request === listRequest) setMore('Couldn’t load stories. Tap to try again.', false);
+		if (request !== listRequest) return;
+		if (page === 1 && !list.stories.length && offline) {
+			showList(offline);
+			if (route === '/') window.scrollTo(0, scrolls[route] || 0);
+		}
+		if (page === 1 && list.stories.length) {
+			notice(`Couldn’t refresh. Showing stories from ${ago(list.time / 1000)}.`);
+			setMore('More…', false);
+		} else {
+			setMore('Couldn’t load stories. Tap to try again.', false);
+		}
 	} finally {
 		if (request === listRequest) loading = false;
 	}
@@ -172,8 +200,7 @@ function initList() {
 	const nav = performance.getEntriesByType('navigation')[0];
 	const cameBack = nav && nav.type === 'back_forward';
 	if (saved && saved.stories.length && (cameBack || Date.now() - saved.time < LIST_MAX_AGE)) {
-		list = saved;
-		$('stories').append(...list.stories.map(storyRow));
+		showList(saved);
 		setMore('More…', false);
 	} else {
 		loadPage(1);
@@ -198,9 +225,9 @@ let shownItem = null;
 
 // Algolia returns a whole thread in one quick request, but oldest first. The
 // official API knows the ranking, so use it to order the top-level comments.
-async function fetchThread(id) {
+async function fetchThread(id, timeout) {
 	const [thread, item] = await Promise.all([
-		getJson(ALGOLIA + id, 20e3),
+		getJson(ALGOLIA + id, timeout),
 		official('item/' + id).catch(() => null), // only costs us the ranking
 	]);
 	const parts = await Promise.all(((item && item.parts) || []).map(part => official('item/' + part).catch(() => null)));
@@ -229,6 +256,28 @@ async function fetchThread(id) {
 		comments_count: expected || countComments(comments),
 		comments,
 	};
+}
+
+// Threads you open are kept for reading offline. The Cache API has far more
+// room than localStorage, but only exists on https and localhost.
+const threadKey = id => new URL('saved-thread/' + id, location.href.split('#')[0]).href.replace(/\?.*/, '');
+
+async function keepThread(id, entry) {
+	try {
+		const cache = await caches.open('threads');
+		await cache.delete(threadKey(id)); // re-adding moves it to the end
+		await cache.put(threadKey(id), new Response(JSON.stringify(entry)));
+		const keys = await cache.keys();
+		await Promise.all(keys.slice(0, -KEEP_THREADS).map(k => cache.delete(k)));
+	} catch {}
+}
+
+async function keptThread(id) {
+	try {
+		return await (await (await caches.open('threads')).match(threadKey(id))).json();
+	} catch {
+		return null;
+	}
 }
 
 const countComments = comments =>
@@ -289,26 +338,37 @@ async function showItem(id) {
 		return; // still in the page, with its folds as you left them
 	}
 	shownItem = id;
+	let entry = cached;
+	let savedAt = 0; // set when falling back to a saved copy
 	if (!fresh) {
 		const known = list.stories.find(s => String(s.id) === id);
 		renderItem(id, known, h('div', { className: 'status' }, 'Loading…'));
+		const kept = await keptThread(id);
 		try {
-			items.set(id, { data: await fetchThread(id), time: Date.now() });
+			entry = { data: await fetchThread(id, kept ? TIMEOUT_IF_SAVED : TIMEOUT), time: Date.now() };
+			items.set(id, entry);
+			keepThread(id, entry);
 		} catch {
-			if (shownItem !== id) return;
+			entry = kept;
+			savedAt = kept ? kept.time : 0;
+		}
+		if (shownItem !== id) return; // moved on to another story meanwhile
+		if (!entry) {
 			shownItem = null;
 			renderItem(id, known, h('div', { className: 'status' }, 'Couldn’t load comments.',
 				h('button', { onclick: () => showItem(id) }, 'Try again')));
 			return;
 		}
-		if (shownItem !== id) return; // moved on to another story meanwhile
 	}
-	const story = items.get(id).data;
+	const story = entry.data;
 	const comments = story.comments || [];
 	const fold = countComments(comments) > COLLAPSE_ABOVE;
 	renderItem(id, story, comments.length
 		? h('div', { className: 'comments' }, comments.map(c => commentNode(c, story.user, fold)))
 		: h('div', { className: 'status' }, 'No comments.'));
+	if (savedAt) {
+		$('item').prepend(h('p', { className: 'notice' }, `Couldn’t connect. Showing the copy saved ${ago(savedAt / 1000)}.`));
+	}
 	if (route !== '/item/' + id) document.title = 'HackerWeb'; // loaded after leaving
 	else if (!fresh && window.scrollY === 0) window.scrollTo(0, scrolls[route] || 0);
 }
@@ -382,3 +442,5 @@ darkQuery.addEventListener('change', applyTheme);
 applyTheme();
 initList();
 navigate();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

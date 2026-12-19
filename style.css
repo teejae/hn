@@ -70,6 +70,8 @@ main { max-width: 760px; margin: 0 auto; }
 .status { padding: 50px 15px; text-align: center; color: var(--muted); }
 .status button { display: block; margin: 0 auto; padding: 12px 20px; }
 
+.notice { margin: 0; padding: 8px 15px; font-size: 13px; text-align: center; color: var(--muted); background: var(--bar); border-bottom: 1px solid var(--line); }
+
 /* Stories */
 #stories { margin: 0; padding: 0; list-style: none; }
 #stories li { display: flex; border-bottom: 1px solid var(--line); }

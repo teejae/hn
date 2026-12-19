@@ -19,6 +19,12 @@ Then open <http://localhost:8000>. To deploy, put these files on any static host
 
 Algolia leaves out replies under flagged or deleted comments.
 
+## Offline
+
+`sw.js` keeps the app's own files, so it opens without a connection (https or
+localhost only). `app.js` keeps the last story list and the 200 comment threads
+opened most recently. Linked articles are not saved.
+
 ## Credits
 
 A from-scratch rewrite of [HackerWeb](https://github.com/cheeaun/hackerweb) by
