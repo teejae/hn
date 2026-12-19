@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HackerWeb</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f8f8f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#2c2c2e" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="HackerWeb">
+<link rel="icon" href="favicon-32.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://hacker-news.firebaseio.com" crossorigin>
+<link rel="preconnect" href="https://hn.algolia.com" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+
+<div id="view-home" hidden>
+	<header>
+		<a href="#/about">About</a>
+		<h1>HackerWeb</h1>
+		<button id="refresh" aria-label="Refresh">↻</button>
+	</header>
+	<main>
+		<ol id="stories"></ol>
+		<button id="more" hidden></button>
+	</main>
+</div>
+
+<div id="view-item" hidden>
+	<header>
+		<a href="#/" class="back">‹ News</a>
+		<h1 id="item-heading"></h1>
+	</header>
+	<main id="item"></main>
+</div>
+
+<div id="view-about" hidden>
+	<header>
+		<a href="#/" class="back">Close</a>
+		<h1>About</h1>
+	</header>
+	<main class="about">
+		<fieldset id="appearance">
+			<legend>Appearance</legend>
+			<label><input type="radio" name="theme" value="light"> Light</label>
+			<label><input type="radio" name="theme" value="dark"> Dark</label>
+			<label><input type="radio" name="theme" value="auto"> Auto</label>
+		</fieldset>
+		<p><a href="https://news.ycombinator.com/">Hacker News</a></p>
+		<p>Based on <a href="https://github.com/cheeaun/hackerweb">HackerWeb</a> by Lim Chee Aun.
+		Not affiliated with Hacker News or Y Combinator.</p>
+	</main>
+</div>
+
+</body>
+</html>
