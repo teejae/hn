@@ -283,8 +283,7 @@ async function keptThread(id) {
 const countComments = comments =>
 	(comments || []).reduce((n, c) => n + 1 + countComments(c.comments), 0);
 
-function commentNode(comment, op, fold) {
-	const replies = comment.comments || [];
+function commentMeta(comment, op) {
 	const link = h('a', { href: HN + 'item?id=' + comment.id, target: '_blank', rel: 'noopener' }, ago(comment.time));
 	const name = comment.deleted || !comment.user
 		? h('span', {}, '[deleted]')
@@ -292,14 +291,67 @@ function commentNode(comment, op, fold) {
 			className: 'user' + (comment.user === op ? ' op' : ''),
 			href: HN + 'user?id=' + encodeURIComponent(comment.user), target: '_blank', rel: 'noopener',
 		}, comment.user);
-	const nodes = replies.map(c => commentNode(c, op, false));
-	return h('div', { className: 'comment' },
-		h('div', { className: 'meta' }, name, link),
-		!comment.deleted && cleanHtml(comment.content),
-		fold && nodes.length
-			? h('details', {}, h('summary', {}, plural(countComments(replies), 'reply').replace('replys', 'replies')), nodes)
-			: nodes);
+	return h('div', { className: 'meta' }, name, link, h('button', { className: 'toggle', ariaLabel: 'Open or close' }));
 }
+
+function setToggle(comment, open, hidden) {
+	const button = comment.querySelector('.toggle');
+	button.textContent = open ? '−' : '+' + hidden;
+	button.ariaExpanded = String(open);
+}
+
+// A reply closes down to its name bar, along with everything under it
+function replyNode(comment, op) {
+	const node = h('div', { className: 'comment' },
+		commentMeta(comment, op),
+		!comment.deleted && cleanHtml(comment.content),
+		(comment.comments || []).map(c => replyNode(c, op)));
+	setToggle(node, true);
+	return node;
+}
+
+// A top-level comment always shows its text; only its replies open and close
+function threadNode(comment, op, open) {
+	const count = countComments(comment.comments);
+	const replies = count > 0 && h('details', { open },
+		h('summary', {}, count === 1 ? '1 reply' : count + ' replies'),
+		comment.comments.map(c => replyNode(c, op)));
+	const node = h('div', { className: 'comment' },
+		commentMeta(comment, op), !comment.deleted && cleanHtml(comment.content), replies);
+	if (replies) {
+		setToggle(node, open, count);
+		replies.addEventListener('toggle', () => setToggle(node, replies.open, count));
+	} else {
+		node.querySelector('.toggle').style.visibility = 'hidden';
+	}
+	return node;
+}
+
+function toggleComment(comment) {
+	const replies = comment.querySelector(':scope > details');
+	let closedTo; // what should stay in view after closing
+	let top = $('view-item').querySelector('header').offsetHeight;
+	if (replies) {
+		replies.open = !replies.open;
+		if (!replies.open) closedTo = replies;
+		top += comment.querySelector('.meta').offsetHeight; // its pinned bar
+	} else if (!comment.parentNode.matches('.comments')) {
+		const open = !comment.classList.toggle('closed');
+		setToggle(comment, open, 1 + comment.querySelectorAll('.comment').length);
+		if (!open) closedTo = comment;
+		top += comment.closest('.comments > .comment').querySelector('.meta').offsetHeight;
+	}
+	// If that was scrolled off the top, bring it back so you carry on from there
+	const above = closedTo ? closedTo.getBoundingClientRect().top - top : 0;
+	if (above < 0) window.scrollBy(0, above);
+}
+
+$('item').addEventListener('click', e => {
+	const comment = e.target.closest('.comment');
+	if (!comment || e.target.closest('a, summary')) return;
+	if (!e.target.closest('.meta') && String(getSelection())) return; // selecting text, not tapping
+	toggleComment(comment);
+});
 
 function pollNode(poll) {
 	const max = Math.max(1, ...poll.map(p => p.points));
@@ -364,7 +416,7 @@ async function showItem(id) {
 	const comments = story.comments || [];
 	const fold = countComments(comments) > COLLAPSE_ABOVE;
 	renderItem(id, story, comments.length
-		? h('div', { className: 'comments' }, comments.map(c => commentNode(c, story.user, fold)))
+		? h('div', { className: 'comments' }, comments.map(c => threadNode(c, story.user, !fold)))
 		: h('div', { className: 'status' }, 'No comments.'));
 	if (savedAt) {
 		$('item').prepend(h('p', { className: 'notice' }, `Couldn’t connect. Showing the copy saved ${ago(savedAt / 1000)}.`));

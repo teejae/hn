@@ -44,7 +44,7 @@ a, button, summary, label { touch-action: manipulation; }
 header {
 	position: sticky;
 	top: 0;
-	z-index: 1;
+	z-index: 2;
 	display: grid;
 	grid-template-columns: 80px minmax(0, 1fr) 80px;
 	align-items: center;
@@ -99,6 +99,9 @@ main { max-width: 760px; margin: 0 auto; }
 #more:disabled { color: var(--muted); }
 
 /* Item */
+/* The whole comment is tappable, so only flash the real links and buttons */
+#item { -webkit-tap-highlight-color: transparent; }
+#item :is(a, button, summary) { -webkit-tap-highlight-color: rgba(128, 128, 128, .3); }
 #view-item { background: var(--shaded); min-height: 100vh; }
 .post { padding: 15px; }
 .post h2 { margin: 0; font-size: 20px; line-height: 1.25; }
@@ -111,7 +114,20 @@ main { max-width: 760px; margin: 0 auto; }
 .comment { padding: 12px 15px; border-top: 1px solid var(--line); }
 .comment:first-child { border-top: 0; }
 .comment .comment { margin-top: 10px; padding: 0 0 0 12px; border-top: 0; border-left: 2px solid var(--line); }
-.comment > .meta { display: flex; justify-content: space-between; }
+.comment > .meta { display: flex; align-items: center; cursor: pointer; }
+.comment > .meta > :first-child { margin-right: auto; }
+/* The name bar of a top-level comment stays in view while you scroll its replies */
+.comments > .comment { padding-top: 0; }
+.comments > .comment > .meta {
+	position: sticky;
+	top: 44px;
+	z-index: 1;
+	margin: 0 -15px;
+	padding: 0 15px;
+	background: var(--bar);
+}
+.toggle { min-width: 44px; min-height: 36px; padding: 0; text-align: right; font-size: 15px; }
+.closed > :not(.meta) { display: none; }
 .comment > .meta a { color: inherit; }
 .comment > .meta .user { color: var(--user); font-weight: 600; }
 .op::after {
